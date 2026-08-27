@@ -1,6 +1,7 @@
 "use server";
 
 import { Buffer } from "node:buffer";
+import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ApiError, ApiUnreachableError } from "@/lib/apiClient";
@@ -12,6 +13,8 @@ import {
   toFieldErrors,
 } from "@/lib/contacts/api";
 import {
+  CONTACT_PHOTO_ALLOWED_TYPES,
+  CONTACT_PHOTO_TYPE_ERROR,
   contactInputSchema,
   formDataToValues,
   photoFileError,
@@ -56,7 +59,17 @@ async function applyPhotoUpload(
   }
 
   const bytes = Buffer.from(await upload.arrayBuffer());
-  values.photo = `data:${upload.type};base64,${bytes.toString("base64")}`;
+  const detectedType = await fileTypeFromBuffer(bytes);
+  if (
+    !detectedType ||
+    !CONTACT_PHOTO_ALLOWED_TYPES.includes(
+      detectedType.mime as (typeof CONTACT_PHOTO_ALLOWED_TYPES)[number],
+    )
+  ) {
+    return CONTACT_PHOTO_TYPE_ERROR;
+  }
+
+  values.photo = `data:${detectedType.mime};base64,${bytes.toString("base64")}`;
   return null;
 }
 

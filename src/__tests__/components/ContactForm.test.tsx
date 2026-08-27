@@ -75,15 +75,15 @@ describe("ContactForm", () => {
       new File(["photo"], "grace.png", { type: "image/png" }),
     );
 
-    const hiddenPhoto = container.querySelector<HTMLInputElement>('input[name="photo"]');
     await waitFor(() =>
-      expect(hiddenPhoto?.value).toMatch(/^data:image\/png;base64,/),
+      expect(container.querySelector('img[src^="data:image/png;base64,"]')).toBeInTheDocument(),
     );
 
     await userEvent.click(screen.getByRole("button", { name: /create contact/i }));
 
     await waitFor(() => expect(action).toHaveBeenCalled());
-    expect(action.mock.calls[0][1].get("photo")).toBe(hiddenPhoto?.value);
+    expect(action.mock.calls[0][1].get("photo")).toBe("");
+    expect(action.mock.calls[0][1].get("photo_file")).not.toBeNull();
   });
 
   it("can remove an existing photo before submit", async () => {

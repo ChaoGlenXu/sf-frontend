@@ -1,6 +1,12 @@
 "use client";
 
-import { type ChangeEvent, useActionState, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -48,13 +54,29 @@ function ContactPhotoField({
   error?: string;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const readerRef = useRef<FileReader | null>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
   const currentPhoto = selectedPhoto ?? photo;
   const visibleError = clientError ?? error;
   const errorId = "field-photo-error";
 
+  useEffect(
+    () => () => {
+      const reader = readerRef.current;
+      readerRef.current = null;
+      if (reader?.readyState === FileReader.LOADING) reader.abort();
+    },
+    [],
+  );
+
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const previousReader = readerRef.current;
+    readerRef.current = null;
+    if (previousReader?.readyState === FileReader.LOADING) {
+      previousReader.abort();
+    }
+
     const file = event.target.files?.[0];
     setClientError(null);
     if (!file) return;
@@ -66,18 +88,30 @@ function ContactPhotoField({
     }
 
     const reader = new FileReader();
+    readerRef.current = reader;
     reader.onload = () => {
+      if (readerRef.current !== reader) return;
       if (typeof reader.result === "string") {
         setSelectedPhoto(reader.result);
       } else {
         setClientError("Photo could not be read.");
       }
     };
-    reader.onerror = () => setClientError("Photo could not be read.");
+    reader.onerror = () => {
+      if (readerRef.current === reader) {
+        setClientError("Photo could not be read.");
+      }
+    };
+    reader.onloadend = () => {
+      if (readerRef.current === reader) readerRef.current = null;
+    };
     reader.readAsDataURL(file);
   }
 
   function clearPhoto() {
+    const reader = readerRef.current;
+    readerRef.current = null;
+    if (reader?.readyState === FileReader.LOADING) reader.abort();
     setSelectedPhoto("");
     setClientError(null);
     if (fileInputRef.current) {
@@ -122,7 +156,11 @@ function ContactPhotoField({
         )}
 
         <div className="min-w-0 flex-1 space-y-2">
-          <input type="hidden" name="photo" value={currentPhoto} />
+          <input
+            type="hidden"
+            name="photo"
+            value={selectedPhoto === null ? photo : ""}
+          />
           <input
             ref={fileInputRef}
             id="field-photo-file"
