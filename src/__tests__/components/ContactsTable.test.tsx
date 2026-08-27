@@ -59,6 +59,18 @@ describe("ContactsTable", () => {
 
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
+
+  it("renders uploaded photos as circular avatars", () => {
+    const photo = "data:image/png;base64,aGVsbG8=";
+    const { container } = render(
+      <ContactsTable
+        contacts={[{ ...CONTACTS[0], photo }]}
+        query={DEFAULT_LIST_QUERY}
+      />,
+    );
+
+    expect(container.querySelector(`img[src="${photo}"]`)).toBeInTheDocument();
+  });
 });
 
 describe("Pagination", () => {

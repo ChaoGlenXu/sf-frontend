@@ -20,6 +20,10 @@ describe("ContactForm", () => {
   it("renders every editable field", () => {
     renderForm(jest.fn());
 
+    expect(screen.getByLabelText(/upload photo/i)).toHaveAttribute(
+      "type",
+      "file",
+    );
     expect(screen.getByLabelText(/first name/i)).toBeRequired();
     expect(screen.getByLabelText(/last name/i)).toBeRequired();
     expect(screen.getByLabelText(/^email/i)).toBeRequired();
@@ -28,10 +32,13 @@ describe("ContactForm", () => {
   });
 
   it("prefills from an existing contact", () => {
-    renderForm(jest.fn(), makeContact());
+    const photo = "data:image/png;base64,aGVsbG8=";
+    const { container } = renderForm(jest.fn(), makeContact({ photo }));
 
     expect(screen.getByLabelText(/first name/i)).toHaveValue("Ada");
     expect(screen.getByLabelText(/^email/i)).toHaveValue("ada@example.com");
+    expect(container.querySelector<HTMLInputElement>('input[name="photo"]')).toHaveValue(photo);
+    expect(container.querySelector(`img[src="${photo}"]`)).toBeInTheDocument();
     // Nulls become empty inputs rather than the string "null".
     expect(screen.getByLabelText(/street address/i)).toHaveValue("");
   });
@@ -52,6 +59,40 @@ describe("ContactForm", () => {
     const formData = action.mock.calls[0][1];
     expect(formData.get("first_name")).toBe("Grace");
     expect(formData.get("email")).toBe("grace@example.com");
+  });
+
+  it("submits selected photo files to the action", async () => {
+    const action = jest.fn<Promise<FormState>, [FormState, FormData]>(
+      async () => ({ status: "idle" }),
+    );
+    const { container } = renderForm(action);
+
+    await userEvent.type(screen.getByLabelText(/first name/i), "Grace");
+    await userEvent.type(screen.getByLabelText(/last name/i), "Hopper");
+    await userEvent.type(screen.getByLabelText(/^email/i), "grace@example.com");
+    await userEvent.upload(
+      screen.getByLabelText(/upload photo/i),
+      new File(["photo"], "grace.png", { type: "image/png" }),
+    );
+
+    const hiddenPhoto = container.querySelector<HTMLInputElement>('input[name="photo"]');
+    await waitFor(() =>
+      expect(hiddenPhoto?.value).toMatch(/^data:image\/png;base64,/),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /create contact/i }));
+
+    await waitFor(() => expect(action).toHaveBeenCalled());
+    expect(action.mock.calls[0][1].get("photo")).toBe(hiddenPhoto?.value);
+  });
+
+  it("can remove an existing photo before submit", async () => {
+    const photo = "data:image/png;base64,aGVsbG8=";
+    const { container } = renderForm(jest.fn(), makeContact({ photo }));
+
+    await userEvent.click(screen.getByRole("button", { name: /remove/i }));
+
+    expect(container.querySelector<HTMLInputElement>('input[name="photo"]')).toHaveValue("");
   });
 
   it("shows the summary and the per-field errors the action returns", async () => {

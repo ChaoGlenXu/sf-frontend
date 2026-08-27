@@ -13,6 +13,7 @@ function values(overrides: Record<string, string> = {}) {
     phone: "",
     company: "",
     job_title: "",
+    photo: "",
     address: "",
     city: "",
     state: "",
@@ -29,6 +30,7 @@ describe("contactInputSchema", () => {
 
     expect(parsed.email).toBe("ada@example.com");
     expect(parsed.phone).toBeNull();
+    expect(parsed.photo).toBeNull();
     expect(parsed.notes).toBeNull();
   });
 
@@ -56,6 +58,20 @@ describe("contactInputSchema", () => {
     expect(zodFieldErrors(result.error!).email).toBe("Enter a valid email address");
   });
 
+  it("accepts valid image data URLs", () => {
+    const photo = "data:image/png;base64,aGVsbG8=";
+    expect(contactInputSchema.parse(values({ photo })).photo).toBe(photo);
+  });
+
+  it("rejects unsupported photo data", () => {
+    const result = contactInputSchema.safeParse(
+      values({ photo: "https://example.com/photo.png" }),
+    );
+    expect(zodFieldErrors(result.error!).photo).toBe(
+      "Photo must be a PNG, JPEG, WebP, or GIF image.",
+    );
+  });
+
   it("enforces the API's length limits", () => {
     const result = contactInputSchema.safeParse(
       values({ first_name: "a".repeat(101), postal_code: "9".repeat(21) }),
@@ -79,8 +95,9 @@ describe("formDataToValues", () => {
 
     expect(extracted.first_name).toBe("Grace");
     expect(extracted.last_name).toBe("");
+    expect(extracted.photo).toBe("");
     expect(Object.keys(extracted).sort()).toEqual(
-      CONTACT_FIELDS.map((field) => field.name).sort(),
+      [...CONTACT_FIELDS.map((field) => field.name), "photo"].sort(),
     );
   });
 });
