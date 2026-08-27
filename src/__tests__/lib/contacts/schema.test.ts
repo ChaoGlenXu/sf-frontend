@@ -13,6 +13,7 @@ function values(overrides: Record<string, string> = {}) {
     phone: "",
     company: "",
     job_title: "",
+    photo: "",
     address: "",
     city: "",
     state: "",
@@ -65,6 +66,16 @@ describe("contactInputSchema", () => {
       first_name: "First name must be 100 characters or fewer",
       postal_code: "Postal code must be 20 characters or fewer",
     });
+  });
+
+  it("accepts supported photos and rejects other data URLs", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    expect(contactInputSchema.parse(values({ photo: png })).photo).toBe(png);
+
+    const result = contactInputSchema.safeParse(
+      values({ photo: "data:image/svg+xml;base64,PHN2Zz4=" }),
+    );
+    expect(zodFieldErrors(result.error!).photo).toMatch(/JPEG/);
   });
 });
 

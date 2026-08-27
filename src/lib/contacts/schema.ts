@@ -28,6 +28,38 @@ function requiredText(max: number, label: string) {
     .max(max, `${label} must be ${max} characters or fewer`);
 }
 
+export const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+export const PHOTO_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+] as const;
+const PHOTO_DATA_URL = new RegExp(
+  `^data:(${PHOTO_MIME_TYPES.join("|")});base64,([A-Za-z0-9+/]*={0,2})$`,
+);
+
+function decodedBase64Bytes(value: string): number {
+  const payload = value.slice(value.indexOf(",") + 1);
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return (payload.length * 3) / 4 - padding;
+}
+
+const photoDataUrl = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === "" || PHOTO_DATA_URL.test(value),
+    "Choose a JPEG, PNG, WebP, or GIF image",
+  )
+  .refine(
+    (value) => value === "" || decodedBase64Bytes(value) <= PHOTO_MAX_BYTES,
+    "Photo must be 2 MB or smaller",
+  )
+  .transform((value) => value || null)
+  .nullable()
+  .default(null);
+
 export const contactInputSchema = z.object({
   first_name: requiredText(100, "First name"),
   last_name: requiredText(100, "Last name"),
@@ -41,6 +73,7 @@ export const contactInputSchema = z.object({
   phone: optionalText(40, "Phone"),
   company: optionalText(200, "Company"),
   job_title: optionalText(200, "Job title"),
+  photo: photoDataUrl,
   address: optionalText(300, "Address"),
   city: optionalText(120, "City"),
   state: optionalText(120, "State"),
@@ -77,7 +110,7 @@ export function zodFieldErrors(
 export interface ContactFieldSpec {
   name: keyof ContactInput;
   label: string;
-  type?: "text" | "email" | "tel" | "textarea";
+  type?: "text" | "email" | "tel" | "textarea" | "photo";
   required?: boolean;
   maxLength: number;
   placeholder?: string;
@@ -97,6 +130,13 @@ export const CONTACT_FIELD_GROUPS: ContactFieldGroup[] = [
     title: "Identity",
     description: "First name, last name, and email are required.",
     fields: [
+      {
+        name: "photo",
+        label: "Contact photo",
+        type: "photo",
+        maxLength: Math.ceil((PHOTO_MAX_BYTES * 4) / 3) + 100,
+        wide: true,
+      },
       {
         name: "first_name",
         label: "First name",
