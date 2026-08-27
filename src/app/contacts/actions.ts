@@ -1,5 +1,7 @@
 "use server";
 
+import { Buffer } from "node:buffer";
+import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ApiError, ApiUnreachableError } from "@/lib/apiClient";
@@ -11,11 +13,14 @@ import {
   toFieldErrors,
 } from "@/lib/contacts/api";
 import {
+  CONTACT_PHOTO_ALLOWED_TYPES,
+  CONTACT_PHOTO_TYPE_ERROR,
   contactInputSchema,
   formDataToValues,
+  photoFileError,
   zodFieldErrors,
 } from "@/lib/contacts/schema";
-import type { Contact, FormState } from "@/lib/contacts/types";
+import type { Contact, ContactInput, FormState } from "@/lib/contacts/types";
 
 /** Mutations for the contacts UI. Every one of these runs only on the server. */
 
@@ -26,6 +31,47 @@ function invalidate(contactId?: number) {
 
 const UNREACHABLE =
   "Could not reach the Contacts API. Check that the backend is running.";
+const PHOTO_UPLOAD_FIELD = "photo_file";
+
+function isUploadedFile(value: FormDataEntryValue | null): value is File {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "size" in value &&
+    "type" in value &&
+    "arrayBuffer" in value &&
+    typeof value.arrayBuffer === "function"
+  );
+}
+
+async function applyPhotoUpload(
+  formData: FormData,
+  values: Record<keyof ContactInput, string>,
+): Promise<string | null> {
+  const upload = formData.get(PHOTO_UPLOAD_FIELD);
+  if (!isUploadedFile(upload) || upload.size === 0) {
+    return null;
+  }
+
+  const validationError = photoFileError(upload);
+  if (validationError) {
+    return validationError;
+  }
+
+  const bytes = Buffer.from(await upload.arrayBuffer());
+  const detectedType = await fileTypeFromBuffer(bytes);
+  if (
+    !detectedType ||
+    !CONTACT_PHOTO_ALLOWED_TYPES.includes(
+      detectedType.mime as (typeof CONTACT_PHOTO_ALLOWED_TYPES)[number],
+    )
+  ) {
+    return CONTACT_PHOTO_TYPE_ERROR;
+  }
+
+  values.photo = `data:${detectedType.mime};base64,${bytes.toString("base64")}`;
+  return null;
+}
 
 /**
  * Create (when `contactId` is null) or fully replace a contact.
@@ -39,6 +85,15 @@ export async function saveContactAction(
   formData: FormData,
 ): Promise<FormState> {
   const values = formDataToValues(formData);
+  const photoError = await applyPhotoUpload(formData, values);
+  if (photoError) {
+    return {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: { photo: photoError },
+      values,
+    };
+  }
 
   const parsed = contactInputSchema.safeParse(values);
   if (!parsed.success) {

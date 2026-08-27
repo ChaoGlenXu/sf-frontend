@@ -16,6 +16,7 @@
     "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
+    "file-type": "^21.3.4",
     "lucide-react": "^1.17.0",
     "next": "^16.3.1",
     "react": "^19.0.0",

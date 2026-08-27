@@ -1,6 +1,23 @@
 import { z } from "zod";
 import type { ContactInput } from "./types";
 
+export const CONTACT_PHOTO_MAX_BYTES = 1_000_000;
+export const CONTACT_PHOTO_MAX_LENGTH = 1_400_000;
+export const CONTACT_PHOTO_ALLOWED_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+] as const;
+export const CONTACT_PHOTO_ACCEPT = CONTACT_PHOTO_ALLOWED_TYPES.join(",");
+export const CONTACT_PHOTO_TYPE_ERROR =
+  "Photo must be a PNG, JPEG, WebP, or GIF image.";
+export const CONTACT_PHOTO_SIZE_ERROR = "Photo must be 1 MB or smaller.";
+export type PhotoFileLike = Pick<File, "size" | "type">;
+
+const PHOTO_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
+
 /**
  * Client/server-shared validation for the contact form.
  *
@@ -28,6 +45,27 @@ function requiredText(max: number, label: string) {
     .max(max, `${label} must be ${max} characters or fewer`);
 }
 
+function estimatedDataUrlBytes(value: string): number {
+  const match = PHOTO_DATA_URL_RE.exec(value);
+  if (!match) return 0;
+  const payload = match[1].replace(/=+$/, "");
+  return Math.floor((payload.length * 3) / 4);
+}
+
+export function photoFileError(file: PhotoFileLike): string | null {
+  if (
+    !CONTACT_PHOTO_ALLOWED_TYPES.includes(
+      file.type as (typeof CONTACT_PHOTO_ALLOWED_TYPES)[number],
+    )
+  ) {
+    return CONTACT_PHOTO_TYPE_ERROR;
+  }
+  if (file.size > CONTACT_PHOTO_MAX_BYTES) {
+    return CONTACT_PHOTO_SIZE_ERROR;
+  }
+  return null;
+}
+
 export const contactInputSchema = z.object({
   first_name: requiredText(100, "First name"),
   last_name: requiredText(100, "Last name"),
@@ -41,6 +79,18 @@ export const contactInputSchema = z.object({
   phone: optionalText(40, "Phone"),
   company: optionalText(200, "Company"),
   job_title: optionalText(200, "Job title"),
+  photo: z
+    .string()
+    .trim()
+    .max(CONTACT_PHOTO_MAX_LENGTH, CONTACT_PHOTO_SIZE_ERROR)
+    .refine((value) => !value || PHOTO_DATA_URL_RE.test(value), CONTACT_PHOTO_TYPE_ERROR)
+    .refine(
+      (value) => !value || estimatedDataUrlBytes(value) <= CONTACT_PHOTO_MAX_BYTES,
+      CONTACT_PHOTO_SIZE_ERROR,
+    )
+    .transform((value) => value || null)
+    .nullable()
+    .default(null),
   address: optionalText(300, "Address"),
   city: optionalText(120, "City"),
   state: optionalText(120, "State"),
@@ -218,10 +268,12 @@ export const CONTACT_FIELDS: ContactFieldSpec[] = CONTACT_FIELD_GROUPS.flatMap(
 export function formDataToValues(
   formData: FormData,
 ): Record<keyof ContactInput, string> {
-  return Object.fromEntries(
+  const values = Object.fromEntries(
     CONTACT_FIELDS.map((field) => [
       field.name,
       String(formData.get(field.name) ?? ""),
     ]),
   ) as Record<keyof ContactInput, string>;
+  values.photo = String(formData.get("photo") ?? "");
+  return values;
 }

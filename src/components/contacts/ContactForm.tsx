@@ -1,12 +1,24 @@
 "use client";
 
-import { useActionState } from "react";
+import {
+  type ChangeEvent,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
-import { AlertCircle, Loader2 } from "lucide-react";
+import Image from "next/image";
+import { AlertCircle, ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import Field from "@/components/ui/Field";
 import Button, { buttonClasses } from "@/components/ui/Button";
-import { CONTACT_FIELD_GROUPS } from "@/lib/contacts/schema";
+import ContactAvatar from "@/components/contacts/ContactAvatar";
+import {
+  CONTACT_FIELD_GROUPS,
+  CONTACT_PHOTO_ACCEPT,
+  photoFileError,
+} from "@/lib/contacts/schema";
 import {
   EMPTY_FORM_STATE,
   type Contact,
@@ -29,6 +41,164 @@ function SubmitButton({ label }: { label: string }) {
       ) : null}
       {pending ? "Saving…" : label}
     </Button>
+  );
+}
+
+function ContactPhotoField({
+  contact,
+  photo,
+  error,
+}: {
+  contact?: Contact;
+  photo: string;
+  error?: string;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const readerRef = useRef<FileReader | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [clientError, setClientError] = useState<string | null>(null);
+  const currentPhoto = selectedPhoto ?? photo;
+  const visibleError = clientError ?? error;
+  const errorId = "field-photo-error";
+
+  useEffect(
+    () => () => {
+      const reader = readerRef.current;
+      readerRef.current = null;
+      if (reader?.readyState === FileReader.LOADING) reader.abort();
+    },
+    [],
+  );
+
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const previousReader = readerRef.current;
+    readerRef.current = null;
+    if (previousReader?.readyState === FileReader.LOADING) {
+      previousReader.abort();
+    }
+
+    const file = event.target.files?.[0];
+    setClientError(null);
+    if (!file) return;
+
+    const validationError = photoFileError(file);
+    if (validationError) {
+      setClientError(validationError);
+      return;
+    }
+
+    const reader = new FileReader();
+    readerRef.current = reader;
+    reader.onload = () => {
+      if (readerRef.current !== reader) return;
+      if (typeof reader.result === "string") {
+        setSelectedPhoto(reader.result);
+      } else {
+        setClientError("Photo could not be read.");
+      }
+    };
+    reader.onerror = () => {
+      if (readerRef.current === reader) {
+        setClientError("Photo could not be read.");
+      }
+    };
+    reader.onloadend = () => {
+      if (readerRef.current === reader) readerRef.current = null;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearPhoto() {
+    const reader = readerRef.current;
+    readerRef.current = null;
+    if (reader?.readyState === FileReader.LOADING) reader.abort();
+    setSelectedPhoto("");
+    setClientError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  return (
+    <fieldset className="space-y-4">
+      <legend className="sr-only">Profile photo</legend>
+
+      <div className="border-b border-hairline pb-2">
+        <h2 className="font-display text-sm font-semibold text-foreground">
+          Profile photo
+        </h2>
+        <p className="text-[13px] text-muted-foreground">
+          PNG, JPEG, WebP, or GIF up to 1 MB.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4">
+        {currentPhoto ? (
+          <Image
+            src={currentPhoto}
+            alt=""
+            aria-hidden="true"
+            width={80}
+            height={80}
+            unoptimized
+            className="h-20 w-20 rounded-full border border-border object-cover"
+            draggable={false}
+          />
+        ) : contact ? (
+          <ContactAvatar contact={contact} size="lg" />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="inline-flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-secondary/40 text-muted-foreground"
+          >
+            <ImagePlus className="h-7 w-7" strokeWidth={1.75} />
+          </span>
+        )}
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <input
+            type="hidden"
+            name="photo"
+            value={selectedPhoto === null ? photo : ""}
+          />
+          <input
+            ref={fileInputRef}
+            id="field-photo-file"
+            name="photo_file"
+            type="file"
+            accept={CONTACT_PHOTO_ACCEPT}
+            onChange={handlePhotoChange}
+            aria-invalid={visibleError ? true : undefined}
+            aria-describedby={visibleError ? errorId : undefined}
+            className="sr-only"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor="field-photo-file"
+              className={buttonClasses("secondary")}
+            >
+              <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              Upload photo
+            </label>
+            {currentPhoto ? (
+              <button
+                type="button"
+                onClick={clearPhoto}
+                className={buttonClasses("ghost")}
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                Remove
+              </button>
+            ) : null}
+          </div>
+          {visibleError ? (
+            <p id={errorId} role="alert" className="text-[13px] text-destructive">
+              {visibleError}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </fieldset>
   );
 }
 
@@ -69,6 +239,12 @@ export default function ContactForm({
           <span>{state.message}</span>
         </div>
       ) : null}
+
+      <ContactPhotoField
+        contact={contact}
+        photo={valueFor("photo")}
+        error={state.fieldErrors?.photo}
+      />
 
       {CONTACT_FIELD_GROUPS.map((group) => (
         <fieldset key={group.title} className="space-y-4">
