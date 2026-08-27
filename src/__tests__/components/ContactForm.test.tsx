@@ -17,6 +17,8 @@ function renderForm(action: jest.Mock, contact?: ReturnType<typeof makeContact>)
 }
 
 describe("ContactForm", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+
   it("renders every editable field", () => {
     renderForm(jest.fn());
 
@@ -25,6 +27,10 @@ describe("ContactForm", () => {
     expect(screen.getByLabelText(/^email/i)).toBeRequired();
     expect(screen.getByLabelText(/phone/i)).not.toBeRequired();
     expect(screen.getByLabelText(/notes/i).tagName).toBe("TEXTAREA");
+    expect(screen.getByLabelText(/choose photo/i)).toHaveAttribute(
+      "accept",
+      "image/jpeg,image/png,image/webp,image/gif",
+    );
   });
 
   it("prefills from an existing contact", () => {
@@ -34,6 +40,33 @@ describe("ContactForm", () => {
     expect(screen.getByLabelText(/^email/i)).toHaveValue("ada@example.com");
     // Nulls become empty inputs rather than the string "null".
     expect(screen.getByLabelText(/street address/i)).toHaveValue("");
+  });
+
+  it("keeps an existing photo in edit submissions and can remove it", async () => {
+    const action = jest.fn<Promise<FormState>, [FormState, FormData]>(
+      async () => ({ status: "idle" }),
+    );
+    const { container } = renderForm(action, makeContact({ photo: png }));
+
+    expect(screen.getByRole("img", { name: /contact photo preview/i })).toBeVisible();
+    expect(container.querySelector('input[name="photo"]')).toHaveValue(png);
+
+    await userEvent.click(screen.getByRole("button", { name: /remove photo/i }));
+    expect(container.querySelector('input[name="photo"]')).toHaveValue("");
+  });
+
+  it("previews an uploaded photo and includes it in the form", async () => {
+    const { container } = renderForm(jest.fn());
+    const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "avatar.png", {
+      type: "image/png",
+    });
+
+    await userEvent.upload(screen.getByLabelText(/choose photo/i), file);
+
+    expect(await screen.findByRole("img", { name: /contact photo preview/i })).toBeVisible();
+    expect(container.querySelector('input[name="photo"]')).toHaveValue(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
   });
 
   it("submits the entered values to the action", async () => {
